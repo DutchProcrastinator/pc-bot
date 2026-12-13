@@ -16,5 +16,8 @@ Small Telegram bot helper for system notifications on Linux, plus a daily vnstat
 
 Requires `vnstat` (with vnstatd running), `curl`, and the `claude` CLI. Never commit `telegram.env`.
 
+## Project docs
+See `AGENTS.md`, `TASKS.md`, `DECISIONS.md`, `HANDOFF.md`.
+
 ## License
 GPL-3.0
