@@ -10,3 +10,4 @@
 [2026-12-14] Router per-device traffic collected on an always-on Proxmox container (`/root/router-traffic`, system service) because this PC is not on 24/7. Raw cumulative counters stored; deltas computed in the report so resets are handled later. Experimental until the numbers are checked.
 
 [2026-12-14] Renamed to `pc-bot`; split off a separate always-on `homelab-bot` on the LXC for on-demand and PC-independent stats. Config/data dirs keep the `telegram-notify` name to avoid disrupting the running collector.
+[2026-12-14] Router collector and its unit moved to homelab-bot (runs from /opt/homelab-bot on the LXC; env in /etc/homelab-bot/router.env; DB path unchanged).
