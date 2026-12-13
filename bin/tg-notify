@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Usage: tg-notify "message"   or   some-cmd | tg-notify
+set -euo pipefail
+. "$HOME/.config/telegram-notify/telegram.env"
+msg="${1:-$(cat)}"
+curl -fsS --max-time 20 "https://api.telegram.org/bot$TOKEN/sendMessage" \
+  --data-urlencode "chat_id=$CHAT_ID" --data-urlencode "text=${msg:0:4000}" >/dev/null

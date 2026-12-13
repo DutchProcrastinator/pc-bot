@@ -1,0 +1,5 @@
+[Unit]
+Description=Daily vnstat summary via Claude
+[Service]
+Type=oneshot
+ExecStart=%h/bin/vnstat-daily-summary.sh
