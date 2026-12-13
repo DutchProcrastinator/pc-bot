@@ -1,4 +1,4 @@
-# telegram-notify
+# pc-bot
 
 Small Telegram bot helper for system notifications on Linux, plus a daily vnstat traffic summary written by Claude.
 
