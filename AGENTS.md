@@ -13,7 +13,7 @@ Telegram notification helper (`tg-notify`) for Linux system events, plus a daily
 ## Coding standards
 - Bash with `set -euo pipefail`; quote variables; no secrets in the repo.
 - Credentials live only in `~/.config/telegram-notify/telegram.env` (chmod 600, gitignored). Never print or commit the token or chat ID.
-- Live scripts are symlinks: `~/bin/*` and `~/.config/systemd/user/{vnstat-summary,app-traffic-sample}.*` point into this repo. Edit here, not there.
+- Live scripts are symlinks: `~/bin/*` and `~/.config/systemd/user/{vnstat-summary,app-traffic-collect}.*` point into this repo. Edit here, not there.
 - After changing a unit file: `systemctl --user daemon-reload`.
 
 ## Verification

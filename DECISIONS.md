@@ -6,4 +6,4 @@
 [2026-12-13] Credentials in `~/.config/telegram-notify/telegram.env` — kept outside the repo; shared by all scripts via `tg-notify`.
 [2026-12-13] Haiku model for summaries — cheap and sufficient for short traffic summaries.
 [2026-12-13] Live scripts are symlinks into the repo — single source of truth.
-[2026-12-13] Per-app traffic via `ss -tinp` sampled every minute into SQLite (`~/.local/share/telegram-notify/app-traffic.db`) — needs no root and keeps history. systemd user IP accounting returns no data, nethogs/bandwhich need root or capabilities. Limits: TCP only (no UDP/QUIC), own processes only, short-lived sockets between samples are missed.
+[2026-12-13] Per-app traffic via `nethogs -t` (setcap capabilities, no root) in a user service, stored in SQLite — sees TCP+UDP/QUIC and keeps history. Replaced an earlier `ss -tinp` sampler (TCP only). systemd user IP accounting returns no data. Limits: rates are averaged per 5 s refresh; some traffic stays `(unknown)`.

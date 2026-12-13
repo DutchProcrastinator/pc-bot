@@ -5,7 +5,7 @@
 - Telegram bot `@grawlsystemnotificationsbot` configured; credentials in `~/.config/telegram-notify/telegram.env`.
 - Public GitHub repo with README, GPL-3.0 LICENSE and continuity docs.
 
-- Summary is Dutch. Per-app TCP traffic sampled every minute (`app-traffic-sample` timer) and included in the summary.
+- Summary is Dutch. Per-app traffic (TCP+UDP) collected by nethogs (`app-traffic-collect` service) and included in the summary.
 
 ## Current State
 - Clean tree on `main`, pushed to `origin`.

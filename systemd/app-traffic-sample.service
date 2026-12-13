@@ -1,5 +1,0 @@
-[Unit]
-Description=Sample per-app network traffic
-[Service]
-Type=oneshot
-ExecStart=%h/bin/app-traffic-sample

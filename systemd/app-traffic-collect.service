@@ -1,0 +1,8 @@
+[Unit]
+Description=Collect per-app network traffic with nethogs
+[Service]
+ExecStart=%h/bin/app-traffic-collect
+Restart=always
+RestartSec=10
+[Install]
+WantedBy=default.target

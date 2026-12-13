@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""Collect per-app network traffic (TCP+UDP) from `nethogs -t` into SQLite.
+
+Long-running (systemd user service). nethogs needs capabilities, not root:
+  sudo setcap cap_net_admin,cap_net_raw,cap_dac_read_search,cap_sys_ptrace+pe $(which nethogs)
+nethogs prints rates (KB/s) per refresh block; we multiply by the time since
+the previous block and add the bytes to today's per-app totals.
+"""
+import os, re, sqlite3, subprocess, sys, time
+from datetime import date
+
+INTERVAL = 5
+data_dir = os.path.join(os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share")), "telegram-notify")
+os.makedirs(data_dir, exist_ok=True)
+db = sqlite3.connect(os.path.join(data_dir, "app-traffic.db"))
+db.execute("CREATE TABLE IF NOT EXISTS usage (day TEXT, app TEXT, rx INTEGER, tx INTEGER, PRIMARY KEY (day, app))")
+
+def app_name(cmd):
+    if cmd.startswith("unknown"):
+        return "(unknown)"
+    name = re.split(r"[/\\]", cmd.split(" ")[0])[-1] or "(other)"
+    return "(other)" if name == "exe" else name
+
+def flush(block, elapsed):
+    if not block:
+        return
+    today = date.today().isoformat()
+    with db:
+        for app, (rx, tx) in block.items():
+            db.execute("INSERT INTO usage VALUES (?,?,?,?) ON CONFLICT(day, app) DO UPDATE SET rx=rx+excluded.rx, tx=tx+excluded.tx",
+                       (today, app, int(rx * 1024 * elapsed), int(tx * 1024 * elapsed)))
+
+proc = subprocess.Popen(["nethogs", "-t", "-d", str(INTERVAL)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+block, last = {}, time.monotonic()
+for line in proc.stdout:
+    line = line.rstrip("\n")
+    if line == "Refreshing:":
+        now = time.monotonic()
+        flush(block, min(now - last, 3 * INTERVAL))
+        block, last = {}, now
+        continue
+    parts = line.rsplit("\t", 2)
+    if len(parts) != 3:
+        continue
+    try:
+        sent, recv = float(parts[1]), float(parts[2])
+    except ValueError:
+        continue
+    cmd = parts[0].rsplit("/", 2)[0] if parts[0].count("/") >= 2 else parts[0]
+    if sent or recv:
+        t = block.setdefault(app_name(cmd), [0.0, 0.0])
+        t[0] += recv
+        t[1] += sent
+sys.exit(proc.wait() or 1)  # nethogs exited: let systemd restart us
