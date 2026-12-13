@@ -12,4 +12,5 @@ Daily vnstat summary to Telegram is live; waiting for vnstat to collect real dat
 - None.
 
 ## Recently Completed
+- [2026-12-13] Summary prompt switched to Dutch.
 - [2026-12-13] Built `tg-notify`, vnstat summary script and daily 23:59 systemd timer; moved live scripts to symlinks into this repo.
