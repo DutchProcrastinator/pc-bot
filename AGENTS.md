@@ -1,4 +1,4 @@
-# AGENTS.md — system-notifications-telegram
+# AGENTS.md — telegram-notify
 
 Telegram notification helper (`tg-notify`) for Linux system events, plus a daily vnstat traffic summary written by `claude -p`. Stack: bash, systemd user units, curl, vnstat. License: GPL-3.0-or-later.
 

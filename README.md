@@ -1,4 +1,4 @@
-# system-notifications-telegram
+# telegram-notify
 
 Small Telegram bot helper for system notifications on Linux, plus a daily vnstat traffic summary written by Claude.
 
