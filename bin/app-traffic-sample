@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Sample per-process TCP byte counters from `ss` (no root) into SQLite.
+
+Runs every minute from a systemd user timer. Each socket's counters are
+diffed against the previous sample and added to today's per-app totals.
+Limits: TCP payload only (no UDP/QUIC), loopback ignored, own processes
+only, and bytes of sockets that open and close between samples are missed.
+"""
+import os, re, sqlite3, subprocess, json, time
+from datetime import date
+
+data_dir = os.path.join(os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share")), "telegram-notify")
+os.makedirs(data_dir, exist_ok=True)
+state_file = os.path.join(data_dir, "app-traffic-state.json")
+
+out = subprocess.run(["ss", "-tinHp"], capture_output=True, text=True, check=True).stdout
+cur = {}  # key -> [app, rx, tx]
+head = None
+for line in out.splitlines():
+    if not line.startswith((" ", "\t")):
+        head = line.split()
+        continue
+    if not head or len(head) < 5:
+        continue
+    local, peer = head[3], head[4]
+    if peer.startswith(("127.", "[::1]", "[::ffff:127.")) or local.startswith(("127.", "[::1]")):
+        continue
+    m = re.search(r'users:\(\("([^"]+)",pid=(\d+)', " ".join(head[5:]))
+    app, pid = (m.group(1), m.group(2)) if m else ("(other)", "0")
+    rx = re.search(r"bytes_received:(\d+)", line)
+    tx = re.search(r"bytes_sent:(\d+)", line)
+    cur[f"{pid}|{local}|{peer}"] = [app, int(rx.group(1)) if rx else 0, int(tx.group(1)) if tx else 0]
+
+try:
+    prev = json.load(open(state_file))
+except (OSError, ValueError):
+    prev = None
+
+totals = {}
+if prev is not None:  # first run only records a baseline
+    for k, (app, rx, tx) in cur.items():
+        p = prev.get(k)
+        d_rx = rx - p[1] if p and rx >= p[1] else rx
+        d_tx = tx - p[2] if p and tx >= p[2] else tx
+        if d_rx or d_tx:
+            t = totals.setdefault(app, [0, 0])
+            t[0] += d_rx
+            t[1] += d_tx
+
+db = sqlite3.connect(os.path.join(data_dir, "app-traffic.db"))
+db.execute("CREATE TABLE IF NOT EXISTS usage (day TEXT, app TEXT, rx INTEGER, tx INTEGER, PRIMARY KEY (day, app))")
+today = date.today().isoformat()
+with db:
+    for app, (rx, tx) in totals.items():
+        db.execute("INSERT INTO usage VALUES (?,?,?,?) ON CONFLICT(day, app) DO UPDATE SET rx=rx+excluded.rx, tx=tx+excluded.tx", (today, app, rx, tx))
+
+tmp = state_file + ".tmp"
+json.dump(cur, open(tmp, "w"))
+os.replace(tmp, state_file)
