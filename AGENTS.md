@@ -1,0 +1,23 @@
+# AGENTS.md — system-notifications-telegram
+
+Telegram notification helper (`tg-notify`) for Linux system events, plus a daily vnstat traffic summary written by `claude -p`. Stack: bash, systemd user units, curl, vnstat. License: GPL-3.0-or-later.
+
+## Cold start
+- Read `HANDOFF.md`, `TASKS.md`, `DECISIONS.md` before exploring or editing.
+
+## State sync
+- Verify scripts first: `bash -n bin/*`, then `systemctl --user start vnstat-summary.service`.
+- Keep `TASKS.md`, `DECISIONS.md`, `README.md`, `HANDOFF.md` current.
+- Keep this file under 60 lines.
+
+## Coding standards
+- Bash with `set -euo pipefail`; quote variables; no secrets in the repo.
+- Credentials live only in `~/.config/telegram-notify/telegram.env` (chmod 600, gitignored). Never print or commit the token or chat ID.
+- Live scripts are symlinks: `~/bin/*` and `~/.config/systemd/user/vnstat-summary.*` point into this repo. Edit here, not there.
+- After changing a unit file: `systemctl --user daemon-reload`.
+
+## Verification
+- `bash -n bin/*`; `~/bin/tg-notify "test"`; `systemctl --user list-timers vnstat-summary.timer`.
+
+## Git
+- Small atomic commits after verified changes; push to `origin main` without asking.
