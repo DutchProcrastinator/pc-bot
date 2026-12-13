@@ -8,3 +8,5 @@
 [2026-12-13] Live scripts are symlinks into the repo — single source of truth.
 [2026-12-13] Per-app traffic via `nethogs -t` (setcap capabilities, no root) in a user service, stored in SQLite — sees TCP+UDP/QUIC and keeps history. Replaced an earlier `ss -tinp` sampler (TCP only). systemd user IP accounting returns no data. Limits: rates are averaged per 5 s refresh; some traffic stays `(unknown)`.
 [2026-12-14] Router per-device traffic collected on an always-on Proxmox container (`/root/router-traffic`, system service) because this PC is not on 24/7. Raw cumulative counters stored; deltas computed in the report so resets are handled later. Experimental until the numbers are checked.
+
+[2026-12-14] Renamed to `pc-bot`; split off a separate always-on `homelab-bot` on the LXC for on-demand and PC-independent stats. Config/data dirs keep the `telegram-notify` name to avoid disrupting the running collector.
