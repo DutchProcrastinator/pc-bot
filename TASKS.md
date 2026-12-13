@@ -8,6 +8,8 @@ Daily vnstat summary to Telegram is live; waiting for vnstat to collect real dat
 2. Add failure alerting (send a Telegram message if the summary run fails).
 3. Reuse `tg-notify` for other system events (e.g. failed systemd units, disk space).
 
+4. Review router per-device data (container 192.168.0.42, `scp` the db, run `bin/router-traffic-report <db>`); decide whether to add it to the daily summary.
+
 ## Active Bugs / Blockers
 - None.
 

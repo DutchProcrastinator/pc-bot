@@ -7,6 +7,7 @@ Small Telegram bot helper for system notifications on Linux, plus a daily vnstat
 - `bin/vnstat-daily-summary.sh` – runs vnstat, has `claude -p` summarize it, saves it to `~/vnstat-summaries/`, sends it to Telegram and as a desktop notification
 - `bin/app-traffic-collect` – long-running collector: parses `nethogs -t` (TCP+UDP, per process) into SQLite at `~/.local/share/telegram-notify/app-traffic.db`; `bin/app-traffic-report [days] [top]` prints top apps
 - `systemd/app-traffic-collect.service` – user service (`Restart=always`). Needs `nethogs` with capabilities: `sudo setcap cap_net_admin,cap_net_raw,cap_dac_read_search,cap_sys_ptrace+pe $(which nethogs)`
+- `bin/router-traffic-collect` / `bin/router-traffic-report` – polls the TP-Link router (via `tplinkrouterc6u`) every 5 min and logs per-device traffic counters to SQLite; runs on an always-on host as `systemd/router-traffic-collect.service`. Needs `ROUTER_HOST` and `ROUTER_PASSWORD` in `~/.config/telegram-notify/router.env`. Experimental: counter accuracy on the Archer AX55 is unverified, and each poll logs out any open router web UI session
 - `systemd/vnstat-summary.{service,timer}` – user timer, daily at 23:59 (`Persistent=true`, so a missed run happens on next wake/login)
 
 ## Setup
