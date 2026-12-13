@@ -11,7 +11,7 @@ Small Telegram bot helper for system notifications on Linux, plus a daily vnstat
 1. Create a bot with @BotFather, press Start in a chat with it, send it a message.
 2. Get your chat ID from `https://api.telegram.org/bot<TOKEN>/getUpdates`.
 3. `mkdir -p ~/.config/telegram-notify && cp telegram.env.example ~/.config/telegram-notify/telegram.env`, fill it in, `chmod 600` it.
-4. `mkdir -p ~/bin ~/.config/systemd/user && cp bin/* ~/bin/ && cp systemd/* ~/.config/systemd/user/`
+4. `ln -s "$PWD"/bin/* ~/bin/ && ln -s "$PWD"/systemd/* ~/.config/systemd/user/` (symlinks keep the repo as the single source)
 5. `systemctl --user daemon-reload && systemctl --user enable --now vnstat-summary.timer`
 
 Requires `vnstat` (with vnstatd running), `curl`, and the `claude` CLI. Never commit `telegram.env`.
