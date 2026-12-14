@@ -367,6 +367,19 @@ def cloud_rclone(remote):
         d["ok"] = False
     return d
 
+def cloud_proton_mount():
+    """Proton health from the running rclone mount (its saved session). Never call `rclone about proton:`: every call
+    is a fresh Proton login, which spams the user's account with login notices (and failed 2FA attempts)."""
+    t0 = time.time()
+    mp = os.path.expanduser("~/ProtonDrive")
+    rc, o = run(["findmnt", "-n", "-o", "FSTYPE", mp], 5)
+    d = {"ok": False}
+    if rc == 0 and "rclone" in o:
+        rc, o = run(["ls", mp], 15)
+        d["ok"] = rc == 0
+    d["latency_s"] = round(time.time() - t0, 2)
+    return d
+
 def cloud_onedrive():
     """OneDrive as set up in Fedora/GNOME Online Accounts (ms_graph); quota via Graph with the local GOA token."""
     rc, o = run(["busctl", "--user", "--json=short", "call", "org.gnome.OnlineAccounts", "/org/gnome/OnlineAccounts",
@@ -403,7 +416,7 @@ def cloud_onedrive():
 
 def collect_cloud():
     d = {"ts": int(time.time())}
-    for k, fn in (("gdrive", lambda: cloud_rclone("gdrive:")), ("proton", lambda: cloud_rclone("proton:")),
+    for k, fn in (("gdrive", lambda: cloud_rclone("gdrive:")), ("proton", cloud_proton_mount),
                   ("onedrive", cloud_onedrive)):
         try:
             d[k] = fn()
