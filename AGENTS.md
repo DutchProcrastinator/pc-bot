@@ -25,3 +25,4 @@ Telegram notification helper (`tg-notify`) for Linux system events, plus a daily
 ## pc-stats
 - `bin/pc-stats` only reports data (no thresholds); homelab-bot decides. Bump `schema` on incompatible changes and update the README reference.
 - SMART/RAPL need root: `bin/pc-stats-root` runs as a system timer (`sudo ./install-root-helper.sh`, re-run after edits). Slow checks run hourly via `pc-stats-slow.timer` into `~/.cache/pc-bot/slow.json`.
+- Cloud drives (gdrive, proton, OneDrive via GNOME Online Accounts) are only polled by `pc-stats --cloud` every 15 min (`pc-stats-cloud.timer` -> `cloud.json`); never add live cloud calls to the default mode. SMB shares in `~/mnt` are cheap and stay live.
