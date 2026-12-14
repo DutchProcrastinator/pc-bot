@@ -1,6 +1,7 @@
 # HANDOFF.md
 
 ## Completed
+- 2026-12-14: daily 23:59 Claude summary DISABLED (timer removed, script kept). `vnstat-upload.timer` (5 min) uploads vnstat + app traffic to the LXC; homelab-bot digest shows it.
 - `bin/tg-notify`, `bin/vnstat-daily-summary.sh`, systemd service and timer (daily 23:59) working and tested.
 - Telegram bot `@your_pc_bot` configured; credentials in `~/.config/telegram-notify/telegram.env`.
 - Public GitHub repo with README, GPL-3.0 LICENSE and continuity docs.
