@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""Root helper for pc-stats: SMART summary per disk + CPU package power (RAPL). Writes /var/lib/pc-bot/root.json
+(world-readable, atomic). Runs as a system timer; only runs smartctl/reads sysfs, nothing else."""
+import glob, json, os, subprocess, time
+
+OUT = "/var/lib/pc-bot/root.json"
+
+def smart(dev):
+    try:
+        r = subprocess.run(["smartctl", "-j", "-a", "-n", "standby", dev], capture_output=True, text=True, timeout=60)
+        j = json.loads(r.stdout)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return {"error": "smartctl failed"}
+    msgs = " ".join(m.get("string", "") for m in j.get("smartctl", {}).get("messages", []))
+    if "standby" in msgs.lower() or j.get("power_mode") == "standby":
+        return {"standby": True}  # not woken up on purpose
+    if not j.get("model_name") and "smart_status" not in j:
+        return {"unavailable": msgs or "no SMART data returned", "exit_status": j.get("smartctl", {}).get("exit_status")}
+    d = {"model": j.get("model_name"), "size_bytes": j.get("user_capacity", {}).get("bytes"),
+         "passed": j.get("smart_status", {}).get("passed"), "temp_c": j.get("temperature", {}).get("current"),
+         "power_on_hours": j.get("power_on_time", {}).get("hours"), "power_cycles": j.get("power_cycle_count")}
+    n = j.get("nvme_smart_health_information_log")
+    if n:
+        d.update({"wear_percent_used": n.get("percentage_used"), "available_spare_percent": n.get("available_spare"),
+                  "media_errors": n.get("media_errors"), "unsafe_shutdowns": n.get("unsafe_shutdowns"),
+                  "critical_warning": n.get("critical_warning"), "data_written_bytes": (n.get("data_units_written") or 0) * 512000})
+    attrs = {a["id"]: a for a in j.get("ata_smart_attributes", {}).get("table", [])}
+    if attrs:
+        raw = lambda i: attrs[i]["raw"]["value"] if i in attrs else None
+        d.update({"reallocated_sectors": raw(5), "pending_sectors": raw(197), "uncorrectable_sectors": raw(198),
+                  "crc_errors": raw(199)})
+    return d
+
+def rapl_watts():
+    f = "/sys/class/powercap/intel-rapl:0/energy_uj"
+    try:
+        a = int(open(f).read()); t = time.time(); time.sleep(1); b = int(open(f).read())
+        mx = int(open("/sys/class/powercap/intel-rapl:0/max_energy_range_uj").read())
+        return round(((b - a) % mx) / 1e6 / (time.time() - t), 1)
+    except (OSError, ValueError):
+        return None
+
+def main():
+    devs = sorted(glob.glob("/dev/nvme[0-9]")) + sorted(glob.glob("/dev/sd[a-z]"))
+    data = {"ts": int(time.time()), "cpu_power_w": rapl_watts(), "smart": {os.path.basename(d): smart(d) for d in devs}}
+    os.makedirs(os.path.dirname(OUT), exist_ok=True)
+    with open(OUT + ".tmp", "w") as f:
+        json.dump(data, f)
+    os.chmod(OUT + ".tmp", 0o644)
+    os.replace(OUT + ".tmp", OUT)
+
+if __name__ == "__main__":
+    main()

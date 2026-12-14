@@ -7,7 +7,8 @@ Small Telegram bot helper for system notifications on Linux, plus a daily vnstat
 - `bin/vnstat-daily-summary.sh` – runs vnstat, has `claude -p` summarize it, saves it to `~/vnstat-summaries/`, sends it to Telegram and as a desktop notification
 - `bin/app-traffic-collect` – long-running collector: parses `nethogs -t` (TCP+UDP, per process) into SQLite at `~/.local/share/telegram-notify/app-traffic.db`; `bin/app-traffic-report [days] [top]` prints top apps
 - `systemd/app-traffic-collect.service` – user service (`Restart=always`). Needs `nethogs` with capabilities: `sudo setcap cap_net_admin,cap_net_raw,cap_dac_read_search,cap_sys_ptrace+pe $(which nethogs)`
-- `bin/pc-stats` – prints PC stats as JSON (schema 1): CPU %/freq/load/temp, RAM+swap, GPU busy/VRAM/temp/power (AMD sysfs, NVIDIA via nvidia-smi), disk usage per mount, NVMe temps, top 5 processes by RSS, failed systemd units. Stdlib only. Uploaded as `stats.json` for homelab-bot
+- `bin/pc-stats` – prints PC stats as JSON (schema 2, see HANDOFF.md for every field). Stdlib only. `--slow` mode (hourly user timer `pc-stats-slow`) caches updates/git/journal/boot/firewall in `~/.cache/pc-bot/slow.json`. Uploaded as `stats.json` for homelab-bot
+- `bin/pc-stats-root` + `systemd/pc-stats-root.{service,timer}` + `install-root-helper.sh` – root system timer (5 min) for SMART and CPU power (RAPL) into `/var/lib/pc-bot/root.json`. Install once with `sudo ./install-root-helper.sh`; re-run after editing the helper
 - `bin/vnstat-upload` + `systemd/vnstat-upload.{service,timer}` – user timer, every 5 min: uploads vnstat JSON, per-app traffic and `stats.json` to the homelab LXC (`/var/lib/homelab-bot/pc/<host>/`), where homelab-bot puts it in its daily digest (`/vandaag`)
 - (disabled, replaced by the upload above) `systemd/vnstat-summary.{service,timer}` – user timer, daily at 23:59 (`Persistent=true`, so a missed run happens on next wake/login)
 
@@ -18,7 +19,7 @@ Small Telegram bot helper for system notifications on Linux, plus a daily vnstat
 4. `ln -s "$PWD"/bin/* ~/bin/ && ln -s "$PWD"/systemd/* ~/.config/systemd/user/` (symlinks keep the repo as the single source)
 5. `systemctl --user daemon-reload && systemctl --user enable --now vnstat-summary.timer app-traffic-collect.service`
 
-Requires `python3`, `nethogs`, `vnstat` (with vnstatd running), `curl`, and the `claude` CLI. Never commit `telegram.env`.
+Requires `python3`, `smartmontools`, `iw`, `nethogs`, `vnstat` (with vnstatd running), `curl`, and the `claude` CLI. Never commit `telegram.env`.
 
 ## Project docs
 See `AGENTS.md`, `TASKS.md`, `DECISIONS.md`, `HANDOFF.md`.

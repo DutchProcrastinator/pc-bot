@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Collect PC stats (CPU, RAM, swap, GPU/VRAM, disks, temps, top processes) as JSON on stdout.
 Stdlib only. Read by homelab-bot from /var/lib/homelab-bot/pc/<host>/stats.json (uploaded by vnstat-upload).
-Schema is versioned via "schema"; bump it when fields change incompatibly."""
-import glob, json, os, socket, subprocess, time
+Schema is versioned via "schema"; bump it when fields change incompatibly.
+Modes: default = fast stats (~1 s) plus the cached slow block; --slow = collect slow stats (updates, git, boot,
+journal, firewall; hourly timer) into ~/.cache/pc-bot/slow.json. SMART and CPU power come from the root helper
+pc-stats-root (system timer) via /var/lib/pc-bot/root.json."""
+import glob, json, os, re, socket, subprocess, sys, time
 
 def rd(path, default=None):
     try:
@@ -68,7 +71,8 @@ def gpus():
         tot, used = int(rd(dev + "/mem_info_vram_total")), int(rd(dev + "/mem_info_vram_used"))
         out.append({"vendor": "amd", "busy_percent": int(busy) if busy else None,
                     "vram_total": tot, "vram_used": used, "vram_percent": round(100 * used / tot, 1),
-                    "temp_c": temp(h, "edge"), "power_w": round(int(pw) / 1e6, 1) if pw else None})
+                    "temp_c": temp(h, "edge"), "power_w": round(int(pw) / 1e6, 1) if pw else None,
+                    "extra": gpu_extra(dev)})
     try:
         r = subprocess.run(["nvidia-smi", "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw",
                             "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=5)
@@ -126,15 +130,252 @@ def failed_units():
     except (OSError, subprocess.SubprocessError):
         return None
 
+SLOW = os.path.expanduser("~/.cache/pc-bot/slow.json")
+ROOT = "/var/lib/pc-bot/root.json"
+
+def run(cmd, timeout=20, cwd=None):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=cwd)
+        return r.returncode, r.stdout
+    except (OSError, subprocess.SubprocessError):
+        return None, ""
+
+def load_json(path):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+def pressure():
+    out = {}
+    for k in ("cpu", "memory", "io"):
+        d = {}
+        for line in rd("/proc/pressure/" + k, "").splitlines():
+            kind, *kv = line.split()
+            d[kind] = {a: float(b) for a, b in (x.split("=") for x in kv) if a.startswith("avg")}
+        out[k] = d
+    return out
+
+def sensors():
+    """All hwmon fans (rpm), temperatures (C), voltages (V), currents (A), keyed by chip then label."""
+    out = {}
+    for d in sorted(glob.glob("/sys/class/hwmon/hwmon*")):
+        chip = rd(d + "/name", "?")
+        if chip in ("amdgpu", "k10temp"):
+            continue  # covered by gpus/cpu
+        c = out.setdefault(chip, {})
+        for f in sorted(glob.glob(d + "/*_input")):
+            base = os.path.basename(f)[:-6]
+            kind = re.match(r"[a-z]+", base).group()
+            val = rd(f)
+            if val is None or kind not in ("fan", "temp", "in", "curr"):
+                continue
+            label = rd(f"{d}/{base}_label", base)
+            c[f"{kind}:{label}"] = {"fan": int(val), "temp": round(int(val) / 1000, 1),
+                                    "in": round(int(val) / 1000, 2), "curr": round(int(val) / 1000, 3)}[kind]
+    return {k: v for k, v in out.items() if v}
+
+def gpu_extra(dev):
+    h = glob.glob(dev + "/hwmon/hwmon*")
+    if not h:
+        return {}
+    h = h[0]
+    x = {}
+    for f in sorted(glob.glob(h + "/temp*_input")):
+        x["temp_" + rd(f.replace("_input", "_label"), "?")] = round(int(rd(f)) / 1000, 1)
+    for f in glob.glob(h + "/freq*_input"):
+        x["clock_" + rd(f.replace("_input", "_label"), "?") + "_mhz"] = round(int(rd(f)) / 1e6)
+    for k, name, div in (("fan1_input", "fan_rpm", 1), ("power1_cap", "power_cap_w", 1e6), ("in0_input", "voltage_v", 1000),
+                         ("pwm1", "fan_pwm", 1)):
+        v = rd(f"{h}/{k}")
+        if v:
+            x[name] = round(int(v) / div, 2) if div != 1 else int(v)
+    return x
+
+def netdisk_sample(interval=0.5):
+    """Rates over one sampling window: per-interface network and per-disk I/O."""
+    def net():
+        r = {}
+        for i in os.listdir("/sys/class/net"):
+            if i == "lo":
+                continue
+            st = f"/sys/class/net/{i}/statistics/"
+            r[i] = {k: int(rd(st + k, 0)) for k in ("rx_bytes", "tx_bytes", "rx_errors", "tx_errors", "rx_dropped", "tx_dropped")}
+        return r
+    def dsk():
+        r = {}
+        for line in rd("/proc/diskstats").splitlines():
+            f = line.split()
+            if re.fullmatch(r"(nvme\d+n\d+|sd[a-z]+|vd[a-z]+)", f[2]):
+                r[f[2]] = (int(f[5]) * 512, int(f[9]) * 512, int(f[12]))  # read B, write B, io ms
+        return r
+    n1, d1, t1 = net(), dsk(), time.time()
+    time.sleep(interval)
+    n2, d2, dt = net(), dsk(), time.time() - t1
+    nets, disks_io = {}, {}
+    for i, b in n2.items():
+        a = n1.get(i, b)
+        e = {"up": rd(f"/sys/class/net/{i}/operstate") == "up",
+             "rx_bps": round((b["rx_bytes"] - a["rx_bytes"]) / dt), "tx_bps": round((b["tx_bytes"] - a["tx_bytes"]) / dt),
+             "rx_total": b["rx_bytes"], "tx_total": b["tx_bytes"],
+             "errors": b["rx_errors"] + b["tx_errors"], "dropped": b["rx_dropped"] + b["tx_dropped"]}
+        sp = rd(f"/sys/class/net/{i}/speed")
+        if e["up"] and sp and int(sp) > 0:
+            e["speed_mbps"] = int(sp)
+        if os.path.isdir(f"/sys/class/net/{i}/wireless") and e["up"]:
+            _, o = run(["iw", "dev", i, "link"], 3)
+            m = re.search(r"signal:\s*(-?\d+)", o)
+            if m:
+                e["wifi_signal_dbm"] = int(m.group(1))
+        nets[i] = e
+    for dname, b in d2.items():
+        a = d1.get(dname, b)
+        disks_io[dname] = {"read_bps": round((b[0] - a[0]) / dt), "write_bps": round((b[1] - a[1]) / dt),
+                           "busy_percent": min(100, round(100 * (b[2] - a[2]) / (dt * 1000), 1))}
+    return nets, disks_io
+
+def session():
+    """Is the user around? Idle time comes from the compositor via logind IdleHint."""
+    _, o = run(["loginctl", "list-sessions", "--no-legend"], 5)
+    res = []
+    for line in o.splitlines():
+        sid = line.split()[0]
+        _, o2 = run(["loginctl", "show-session", sid, "-p", "Name", "-p", "Type", "-p", "Class", "-p", "State",
+                     "-p", "Active", "-p", "LockedHint", "-p", "IdleHint", "-p", "IdleSinceHint"], 5)
+        d = dict(l.split("=", 1) for l in o2.splitlines() if "=" in l)
+        if d.get("Class") != "user" or d.get("Type") in ("tty", "unspecified") and d.get("Active") != "yes":
+            continue
+        idle_since = int(d.get("IdleSinceHint") or 0)
+        res.append({"id": sid, "user": d.get("Name"), "type": d.get("Type"), "state": d.get("State"),
+                    "active": d.get("Active") == "yes", "locked": d.get("LockedHint") == "yes",
+                    "idle": d.get("IdleHint") == "yes",
+                    "idle_for_s": max(0, int(time.time() - idle_since / 1e6)) if d.get("IdleHint") == "yes" and idle_since else 0})
+    return res
+
+def user_unit(unit):
+    _, o = run(["systemctl", "--user", "show", unit, "-p", "ActiveState", "-p", "SubState", "-p", "Result",
+                "-p", "ExecMainStatus", "-p", "ExecMainExitTimestampMonotonic", "-p", "ExecMainExitTimestamp",
+                "-p", "NextElapseUSecRealtime", "-p", "LastTriggerUSec"], 5)
+    return dict(l.split("=", 1) for l in o.splitlines() if "=" in l)
+
+def ts_of(s):
+    """systemd timestamp string -> epoch, or None."""
+    if not s or s in ("n/a", "0"):
+        return None
+    rc, o = run(["date", "-d", s, "+%s"], 3)
+    return int(o) if rc == 0 and o.strip() else None
+
+def mounts_and_backup():
+    mounts = []
+    for line in rd("/proc/mounts").splitlines():
+        dev, mnt, fs = line.split()[:3]
+        if fs == "fuse.rclone":
+            mounts.append({"mount": mnt, "remote": dev, "ok": os.path.ismount(mnt)})
+    _, o = run(["systemctl", "--user", "list-units", "rclone*", "--all", "--no-legend", "--plain", "--type=service"], 5)
+    svcs = {}
+    for l in o.splitlines():
+        f = l.split()
+        if f:
+            svcs[f[0]] = f[3]  # sub state
+    b = user_unit("rclone-backup.service")
+    t = user_unit("rclone-backup.timer")
+    last = ts_of(b.get("ExecMainExitTimestamp"))
+    return {"rclone_mounts": mounts, "rclone_services": svcs,
+            "backup": {"last_finished": last, "age_s": int(time.time() - last) if last else None,
+                       "result": b.get("Result"), "exit_status": int(b.get("ExecMainStatus") or 0),
+                       "running": b.get("ActiveState") in ("active", "activating"),
+                       "next_run": ts_of(t.get("NextElapseUSecRealtime"))}}
+
+def claude_dev():
+    n = 0
+    for p in glob.glob("/proc/[0-9]*/comm"):
+        if rd(p) == "claude":
+            n += 1
+    newest = 0
+    for f in glob.glob(os.path.expanduser("~/.claude/projects/*/*.jsonl")):
+        try:
+            newest = max(newest, os.path.getmtime(f))
+        except OSError:
+            pass
+    return {"claude_processes": n, "claude_last_activity": int(newest) or None}
+
+# ---- slow collectors (hourly) ----
+def slow_updates():
+    rc, o = run(["dnf5", "check-update", "--quiet"], 120)
+    pk = [l.split()[0] for l in o.splitlines() if re.match(r"\S+\.(x86_64|noarch|i686|aarch64)\s", l)]
+    rc2, o2 = run(["dnf5", "check-update", "--security", "--quiet"], 120)
+    sec = [l.split()[0] for l in o2.splitlines() if re.match(r"\S+\.(x86_64|noarch|i686|aarch64)\s", l)]
+    rc3, o3 = run(["dnf5", "needs-restarting", "-r"], 60)
+    return {"available": len(pk) if rc in (0, 100) else None, "security": len(sec) if rc2 in (0, 100) else None,
+            "kernel_pending": any(x.startswith("kernel") for x in pk), "reboot_needed": rc3 == 1 if rc3 is not None else None}
+
+def slow_git():
+    root = os.path.expanduser("~/Documents/Projects")
+    repos = []
+    for g in sorted(glob.glob(root + "/*/.git")):
+        d = os.path.dirname(g)
+        _, st = run(["git", "status", "--porcelain=v2", "--branch"], 15, d)
+        ab = re.search(r"# branch.ab \+(\d+) -(\d+)", st)
+        dirty = sum(1 for l in st.splitlines() if not l.startswith("#"))
+        _, br = run(["git", "branch", "--show-current"], 5, d)
+        ahead = int(ab.group(1)) if ab else 0
+        if dirty or ahead:
+            repos.append({"repo": os.path.basename(d), "branch": br.strip(), "uncommitted_files": dirty, "unpushed_commits": ahead})
+    return {"scanned": len(glob.glob(root + "/*/.git")), "needs_attention": repos}
+
+def slow_system():
+    _, o = run(["journalctl", "-p", "err", "--since", "-1h", "--no-pager", "-q"], 15)
+    errs = [l for l in o.splitlines() if l.strip()]
+    _, o2 = run(["journalctl", "-p", "err", "--since", "-24h", "--no-pager", "-q", "-o", "cat"], 20)
+    top = {}
+    for l in o2.splitlines():
+        k = re.sub(r"\d+", "N", l)[:100]
+        top[k] = top.get(k, 0) + 1
+    _, fw = run(["firewall-cmd", "--state"], 5)
+    _, an = run(["systemd-analyze", "time"], 15)
+    m = re.search(r"=\s*([\d.]+)s\s*$", an.splitlines()[0]) if an else None
+    secs = lambda part: (lambda x: float(x.group(1)) if x else None)(re.search(r"([\d.]+)s \(" + part, an))
+    return {"journal_errors_1h": len(errs), "journal_errors_24h": len(o2.splitlines()),
+            "journal_top_24h": [{"msg": k, "count": v} for k, v in sorted(top.items(), key=lambda x: -x[1])[:5]],
+            "firewall": fw.strip() or None,
+            "boot_time": int(time.time() - float(rd("/proc/uptime").split()[0])),
+            "boot_seconds": float(re.search(r"=\s*([\d.]+)s", an.splitlines()[0]).group(1)) if an and re.search(r"=\s*([\d.]+)s", an.splitlines()[0]) else None}
+
+def collect_slow():
+    d = {"ts": int(time.time())}
+    for k, fn in (("updates", slow_updates), ("git", slow_git), ("system", slow_system)):
+        try:
+            d[k] = fn()
+        except Exception as e:  # never let one collector kill the others
+            d[k] = {"error": str(e)}
+    os.makedirs(os.path.dirname(SLOW), exist_ok=True)
+    tmp = SLOW + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(d, f)
+    os.replace(tmp, SLOW)
+
 def main():
+    if "--slow" in sys.argv:
+        collect_slow()
+        return
     c = cpu()
     c["temp_c"] = temp(hwmon("k10temp"), "Tctl") or temp(hwmon("coretemp"), "Package id 0")
-    print(json.dumps({
-        "schema": 1, "host": socket.gethostname(), "ts": int(time.time()),
+    root = load_json(ROOT)
+    c["power_w"] = root.get("cpu_power_w") if root else None
+    nets, dio = netdisk_sample()
+    ds = disks()
+    out = {
+        "schema": 2, "host": socket.gethostname(), "ts": int(time.time()),
         "uptime_s": int(float(rd("/proc/uptime").split()[0])),
-        "cpu": c, "memory": memory(), "gpus": gpus(), "disks": disks(),
-        "nvme_temp_c": nvme_temps(), "top_rss": top_procs(), "failed_units": failed_units(),
-    }, indent=1))
+        "cpu": c, "memory": memory(), "pressure": pressure(), "gpus": gpus(), "disks": ds, "disk_io": dio,
+        "network": nets, "sensors": sensors(), "nvme_temp_c": nvme_temps(), "session": session(),
+        "storage": mounts_and_backup(), "dev": claude_dev(),
+        "top_rss": top_procs(), "failed_units": failed_units(),
+        "smart": root.get("smart") if root else None, "smart_ts": root.get("ts") if root else None,
+        "slow": load_json(SLOW),
+    }
+    print(json.dumps(out, indent=1))
 
 if __name__ == "__main__":
     main()

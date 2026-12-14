@@ -1,0 +1,6 @@
+[Unit]
+Description=pc-bot root helper (SMART + CPU power to /var/lib/pc-bot/root.json)
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/pc-stats-root
+Nice=10
