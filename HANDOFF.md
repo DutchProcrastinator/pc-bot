@@ -1,6 +1,7 @@
 # HANDOFF.md
 
 ## Completed
+- 2026-12-14: `bin/pc-stats` -> `stats.json` (CPU, RAM, GPU/VRAM, disks, temps) uploaded every 5 min with vnstat. homelab-bot does not read it yet.
 - 2026-12-14: daily 23:59 Claude summary DISABLED (timer removed, script kept). `vnstat-upload.timer` (5 min) uploads vnstat + app traffic to the LXC; homelab-bot digest shows it.
 - `bin/tg-notify`, `bin/vnstat-daily-summary.sh`, systemd service and timer (daily 23:59) working and tested.
 - Telegram bot `@grawlsystemnotificationsbot` configured; credentials in `~/.config/telegram-notify/telegram.env`.

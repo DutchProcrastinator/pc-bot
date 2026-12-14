@@ -7,7 +7,8 @@ Small Telegram bot helper for system notifications on Linux, plus a daily vnstat
 - `bin/vnstat-daily-summary.sh` – runs vnstat, has `claude -p` summarize it, saves it to `~/vnstat-summaries/`, sends it to Telegram and as a desktop notification
 - `bin/app-traffic-collect` – long-running collector: parses `nethogs -t` (TCP+UDP, per process) into SQLite at `~/.local/share/telegram-notify/app-traffic.db`; `bin/app-traffic-report [days] [top]` prints top apps
 - `systemd/app-traffic-collect.service` – user service (`Restart=always`). Needs `nethogs` with capabilities: `sudo setcap cap_net_admin,cap_net_raw,cap_dac_read_search,cap_sys_ptrace+pe $(which nethogs)`
-- `bin/vnstat-upload` + `systemd/vnstat-upload.{service,timer}` – user timer, every 5 min: uploads vnstat JSON and per-app traffic to the homelab LXC (`/var/lib/homelab-bot/pc/<host>/`), where homelab-bot puts it in its daily digest (`/vandaag`)
+- `bin/pc-stats` – prints PC stats as JSON (schema 1): CPU %/freq/load/temp, RAM+swap, GPU busy/VRAM/temp/power (AMD sysfs, NVIDIA via nvidia-smi), disk usage per mount, NVMe temps, top 5 processes by RSS, failed systemd units. Stdlib only. Uploaded as `stats.json` for homelab-bot
+- `bin/vnstat-upload` + `systemd/vnstat-upload.{service,timer}` – user timer, every 5 min: uploads vnstat JSON, per-app traffic and `stats.json` to the homelab LXC (`/var/lib/homelab-bot/pc/<host>/`), where homelab-bot puts it in its daily digest (`/vandaag`)
 - (disabled, replaced by the upload above) `systemd/vnstat-summary.{service,timer}` – user timer, daily at 23:59 (`Persistent=true`, so a missed run happens on next wake/login)
 
 ## Setup
