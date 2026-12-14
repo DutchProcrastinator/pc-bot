@@ -11,4 +11,5 @@
 
 [2026-12-14] Renamed to `pc-bot`; split off a separate always-on `homelab-bot` on the LXC for on-demand and PC-independent stats. Config/data dirs keep the `telegram-notify` name to avoid disrupting the running collector.
 [2026-12-14] Router collector and its unit moved to homelab-bot (runs from /opt/homelab-bot on the LXC; env in /etc/homelab-bot/router.env; DB path unchanged).
+- [2026-12-14] `pc-stats` emits one versioned JSON file (stats.json) read from /var/lib/homelab-bot/pc/<host>/ by homelab-bot; reads /proc and sysfs directly (no psutil, no root); sent by the existing 5-min `vnstat-upload` instead of a new timer.
 - [2026-12-14] Daily summary replaced by 5-minute `vnstat-upload` to the homelab LXC (digest in homelab-bot).
