@@ -5,6 +5,8 @@
 - New: `bin/pc-stats-root` + `systemd/pc-stats-root.*` + `install-root-helper.sh` (root helper for SMART and CPU power), `systemd/pc-stats-slow.*` (user hourly timer).
 - Field reference is in README.md ("stats.json reference"). A plain-text handoff for homelab-bot was given in chat.
 
+- 2026-12-14: `storage.rclone_mounts` now has `kind` and live space for the SMB shares in ~/mnt; new `cloud` block (gdrive, proton, onedrive via GNOME Online Accounts) refreshed by `pc-stats-cloud.timer` every 15 min, not live.
+
 ## Current State
 - Clean tree on `main`, pushed. Root helper installed and running; slow timer enabled.
 - `smart.sda` (USB Seagate) reports "SLEEP mode" on purpose (not woken). `sdb` has 136 reallocated sectors (baseline).

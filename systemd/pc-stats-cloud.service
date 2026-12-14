@@ -1,0 +1,6 @@
+[Unit]
+Description=pc-bot cloud stats (Google Drive, Proton, OneDrive quota/health)
+[Service]
+Type=oneshot
+ExecStart=%h/bin/pc-stats --cloud
+Nice=10
