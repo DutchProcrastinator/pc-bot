@@ -21,6 +21,25 @@ Small Telegram bot helper for system notifications on Linux, plus a daily vnstat
 
 Requires `python3`, `smartmontools`, `iw`, `nethogs`, `vnstat` (with vnstatd running), `curl`, and the `claude` CLI. Never commit `telegram.env`.
 
+## stats.json reference (schema 2)
+Collector only reports data, no thresholds. Uploaded every 5 min to `/var/lib/homelab-bot/pc/<host>/stats.json`; `ts` is epoch seconds (treat old `ts` as "PC is off"). Sizes are bytes, rates bytes/s, temps C.
+- `host, ts, uptime_s`
+- `cpu`: `model, threads, percent, freq_mhz_avg, load[1,5,15], temp_c, power_w` (package power, from root helper)
+- `memory`: `total, used, available, percent, swap_total, swap_used`
+- `pressure`: `cpu|memory|io` -> `some|full` -> `avg10/avg60/avg300` (PSI %; io is often ~25% here because of the busy USB disk, check before alerting)
+- `gpus[]`: `vendor, busy_percent, vram_total/used/percent, temp_c, power_w, extra{temp_edge, temp_junction, temp_mem, clock_sclk_mhz, clock_mclk_mhz, fan_rpm, fan_pwm, power_cap_w, voltage_v}` (a single sample; "100% for 4 hours" needs homelab-bot to keep history)
+- `disks[]`: `mount, device, fs, total, used, percent` (summary for "free/total")
+- `disk_io{dev}`: `read_bps, write_bps, busy_percent`
+- `smart{dev}` (root helper, every 5 min, `smart_ts`): NVMe `model, passed, temp_c, power_on_hours, power_cycles, wear_percent_used, available_spare_percent, media_errors, unsafe_shutdowns, critical_warning, data_written_bytes`; SATA `reallocated_sectors, pending_sectors, uncorrectable_sectors, crc_errors`; `{standby:true}` or `{unavailable: msg}` for disks that cannot be read. Note: sdb (WD 5 TB, mypassport) already has 136 reallocated sectors, so alert on change, not on value.
+- `network{iface}`: `up, rx_bps, tx_bps, rx_total, tx_total, errors, dropped, speed_mbps, wifi_signal_dbm` (wifi both down now)
+- `sensors{chip}`: `fan:<label>` rpm, `temp:<label>` (motherboard, VRM, CPU, RAM `spd5118`, nvme, wifi), `in:<label>` V, `curr:<label>` A (NZXT fan hub, asusec)
+- `nvme_temp_c`, `top_rss[]` (top 5 by memory), `failed_units[]`
+- `session[]`: `user, type, state, active, locked, idle, idle_for_s` — use for "PC on but user afk" (idle comes from logind IdleHint)
+- `storage`: `rclone_mounts[]{mount, remote, ok}`, `rclone_services{unit: substate}`, `backup{last_finished, age_s, result, exit_status, running, next_run}` (rclone-backup timer, 08/12/16/22h)
+- `dev`: `claude_processes, claude_last_activity` (epoch of newest session file). Claude token usage is NOT here; it syncs separately via homelab-bot `usage-sync`.
+- `slow` (hourly, has its own `ts`): `updates{available, security, kernel_pending, reboot_needed}`, `git{scanned, needs_attention[]{repo, branch, uncommitted_files, unpushed_commits}}` (scans ~/Documents/Projects), `system{journal_errors_1h, journal_errors_24h, journal_top_24h[]{msg,count}, firewall, boot_time, boot_seconds}`
+- Any collector failure in `slow` shows as `{"error": ...}` for that block.
+
 ## Project docs
 See `AGENTS.md`, `TASKS.md`, `DECISIONS.md`, `HANDOFF.md`.
 
