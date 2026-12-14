@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Every 5 minutes: dump vnstat (daily JSON) and today's per-app traffic, upload to the homelab LXC,
+# where homelab-bot builds the PC part of its daily digest. Replaces the daily Claude summary.
+set -euo pipefail
+host="${HOMELAB_HOST:-root@192.168.0.42}"
+me="$(hostname)"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+vnstat --json d 8 > "$tmp/vnstat.json"
+"$HOME/bin/app-traffic-report" 1 5 > "$tmp/apps.txt" 2>/dev/null || true
+ssh -o BatchMode=yes -o ConnectTimeout=10 "$host" "mkdir -p /var/lib/homelab-bot/pc/$me"
+rsync -a "$tmp/vnstat.json" "$tmp/apps.txt" "$host:/var/lib/homelab-bot/pc/$me/"

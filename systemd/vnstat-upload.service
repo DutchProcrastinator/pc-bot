@@ -1,0 +1,5 @@
+[Unit]
+Description=Upload vnstat and per-app traffic to the homelab LXC
+[Service]
+Type=oneshot
+ExecStart=%h/bin/vnstat-upload
