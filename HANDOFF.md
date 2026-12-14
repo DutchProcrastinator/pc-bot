@@ -43,3 +43,8 @@ Collector only reports data, no thresholds. Uploaded every 5 min to `/var/lib/ho
 
 ## Install notes
 - `sudo ./install-root-helper.sh` once (and after editing `bin/pc-stats-root`). Slow timer: `systemctl --user enable --now pc-stats-slow.timer` (symlinked units).
+
+## Open / next
+- `sda` (USB Seagate Expansion) returns no SMART data; helper was updated to say why but the re-install (`sudo ./install-root-helper.sh`) was not yet confirmed. Check `/var/lib/pc-bot/root.json` -> `smart.sda`.
+- Later: turn pc-bot into a dashboard with history (needs stored samples; stats.json is a snapshot only).
+- A busy-but-working disk (100% busy, high I/O pressure) is not a problem by itself; homelab-bot should not alert on that alone.
