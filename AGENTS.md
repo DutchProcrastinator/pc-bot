@@ -6,7 +6,7 @@ Telegram notification helper (`tg-notify`) for Linux system events, plus a daily
 - Read `HANDOFF.md`, `TASKS.md`, `DECISIONS.md` before exploring or editing.
 
 ## State sync
-- Verify scripts first: `bash -n bin/tg-notify bin/*.sh; python3 -m py_compile bin/app-traffic-*`, then `systemctl --user start vnstat-summary.service`.
+- Verify scripts first: `bash -n bin/tg-notify bin/*.sh; python3 -m py_compile bin/app-traffic-* bin/pc-stats bin/pc-stats-root`, then `systemctl --user start vnstat-summary.service`.
 - Keep `TASKS.md`, `DECISIONS.md`, `README.md`, `HANDOFF.md` current.
 - Keep this file under 60 lines.
 
@@ -21,3 +21,7 @@ Telegram notification helper (`tg-notify`) for Linux system events, plus a daily
 
 ## Git
 - Small atomic commits after verified changes; push to `origin main` without asking.
+
+## pc-stats
+- `bin/pc-stats` only reports data (no thresholds); homelab-bot decides. Bump `schema` on incompatible changes and update the README reference.
+- SMART/RAPL need root: `bin/pc-stats-root` runs as a system timer (`sudo ./install-root-helper.sh`, re-run after edits). Slow checks run hourly via `pc-stats-slow.timer` into `~/.cache/pc-bot/slow.json`.
