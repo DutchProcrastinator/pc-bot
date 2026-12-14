@@ -1,0 +1,6 @@
+[Unit]
+Description=pc-bot slow stats (updates, git, journal, boot)
+[Service]
+Type=oneshot
+ExecStart=%h/bin/pc-stats --slow
+Nice=10
