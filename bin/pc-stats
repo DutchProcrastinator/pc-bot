@@ -3,7 +3,8 @@
 Stdlib only. Read by homelab-bot from /var/lib/homelab-bot/pc/<host>/stats.json (uploaded by vnstat-upload).
 Schema is versioned via "schema"; bump it when fields change incompatibly.
 Modes: default = fast stats (~1 s) plus the cached slow block; --slow = collect slow stats (updates, git, boot,
-journal, firewall; hourly timer) into ~/.cache/pc-bot/slow.json. SMART and CPU power come from the root helper
+journal, firewall; hourly timer) into ~/.cache/pc-bot/slow.json; --cloud = Google Drive/Proton/OneDrive quota+health
+(15 min timer) into ~/.cache/pc-bot/cloud.json. SMART and CPU power come from the root helper
 pc-stats-root (system timer) via /var/lib/pc-bot/root.json."""
 import glob, json, os, re, socket, subprocess, sys, time
 
@@ -271,7 +272,16 @@ def mounts_and_backup():
     for line in rd("/proc/mounts").splitlines():
         dev, mnt, fs = line.split()[:3]
         if fs == "fuse.rclone":
-            mounts.append({"mount": mnt, "remote": dev, "ok": os.path.ismount(mnt)})
+            m = {"mount": mnt, "remote": dev, "kind": "smb" if dev.startswith("data1-smb:") else "cloud",
+                 "ok": os.path.ismount(mnt)}
+            if m["kind"] == "smb":  # LAN share: live space is cheap; cloud mounts are never touched here (see cloud.json)
+                try:
+                    st = os.statvfs(mnt)
+                    m["total"], m["free"] = st.f_blocks * st.f_frsize, st.f_bavail * st.f_frsize
+                    m["used"] = m["total"] - m["free"]
+                except OSError:
+                    m["ok"] = False
+            mounts.append(m)
     _, o = run(["systemctl", "--user", "list-units", "rclone*", "--all", "--no-legend", "--plain", "--type=service"], 5)
     svcs = {}
     for l in o.splitlines():
@@ -342,6 +352,69 @@ def slow_system():
             "boot_time": int(time.time() - float(rd("/proc/uptime").split()[0])),
             "boot_seconds": float(re.search(r"=\s*([\d.]+)s", an.splitlines()[0]).group(1)) if an and re.search(r"=\s*([\d.]+)s", an.splitlines()[0]) else None}
 
+# ---- cloud collector (15 min timer, never live: avoids hammering the providers) ----
+CLOUD = os.path.expanduser("~/.cache/pc-bot/cloud.json")
+GOA_ONEDRIVE = "org.gnome.OnlineAccounts.Account"
+
+def cloud_rclone(remote):
+    t0 = time.time()
+    rc, o = run(["rclone", "about", remote, "--json"], 45)
+    d = {"ok": rc == 0, "latency_s": round(time.time() - t0, 2)}
+    try:
+        j = json.loads(o)
+        d.update({k: j.get(k) for k in ("total", "used", "free", "trashed") if k in j})
+    except ValueError:
+        d["ok"] = False
+    return d
+
+def cloud_onedrive():
+    """OneDrive as set up in Fedora/GNOME Online Accounts (ms_graph); quota via Graph with the local GOA token."""
+    rc, o = run(["busctl", "--user", "--json=short", "call", "org.gnome.OnlineAccounts", "/org/gnome/OnlineAccounts",
+                 "org.freedesktop.DBus.ObjectManager", "GetManagedObjects"], 10)
+    acct = None
+    try:
+        for path, ifs in json.loads(o)["data"][0].items():
+            a = ifs.get(GOA_ONEDRIVE)
+            if a and a.get("ProviderType", {}).get("data") == "ms_graph":
+                acct = (path, a)
+                break
+    except (ValueError, KeyError, IndexError):
+        pass
+    if not acct:
+        return {"ok": False, "error": "no ms_graph GNOME account"}
+    path, a = acct
+    d = {"account": a["Identity"]["data"], "attention_needed": a["AttentionNeeded"]["data"],
+         "files_disabled": a["FilesDisabled"]["data"], "ok": False}
+    t0 = time.time()
+    rc, o = run(["busctl", "--user", "--json=short", "call", "org.gnome.OnlineAccounts", path,
+                 "org.gnome.OnlineAccounts.OAuth2Based", "GetAccessToken"], 20)
+    try:
+        tok = json.loads(o)["data"][0]
+        import urllib.request
+        req = urllib.request.Request("https://graph.microsoft.com/v1.0/me/drive?$select=quota",
+                                     headers={"Authorization": "Bearer " + tok})
+        q = json.load(urllib.request.urlopen(req, timeout=20))["quota"]
+        d.update({"ok": True, "total": q.get("total"), "used": q.get("used"), "free": q.get("remaining"),
+                  "state": q.get("state")})
+    except Exception as e:
+        d["error"] = type(e).__name__
+    d["latency_s"] = round(time.time() - t0, 2)
+    return d
+
+def collect_cloud():
+    d = {"ts": int(time.time())}
+    for k, fn in (("gdrive", lambda: cloud_rclone("gdrive:")), ("proton", lambda: cloud_rclone("proton:")),
+                  ("onedrive", cloud_onedrive)):
+        try:
+            d[k] = fn()
+        except Exception as e:
+            d[k] = {"ok": False, "error": str(e)}
+    os.makedirs(os.path.dirname(CLOUD), exist_ok=True)
+    tmp = CLOUD + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(d, f)
+    os.replace(tmp, CLOUD)
+
 def collect_slow():
     d = {"ts": int(time.time())}
     for k, fn in (("updates", slow_updates), ("git", slow_git), ("system", slow_system)):
@@ -359,6 +432,9 @@ def main():
     if "--slow" in sys.argv:
         collect_slow()
         return
+    if "--cloud" in sys.argv:
+        collect_cloud()
+        return
     c = cpu()
     c["temp_c"] = temp(hwmon("k10temp"), "Tctl") or temp(hwmon("coretemp"), "Package id 0")
     root = load_json(ROOT)
@@ -373,7 +449,7 @@ def main():
         "storage": mounts_and_backup(), "dev": claude_dev(),
         "top_rss": top_procs(), "failed_units": failed_units(),
         "smart": root.get("smart") if root else None, "smart_ts": root.get("ts") if root else None,
-        "slow": load_json(SLOW),
+        "slow": load_json(SLOW), "cloud": load_json(CLOUD),
     }
     print(json.dumps(out, indent=1))
 
