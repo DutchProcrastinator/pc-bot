@@ -342,12 +342,19 @@ def slow_system():
     for l in o2.splitlines():
         k = re.sub(r"\d+", "N", l)[:100]
         top[k] = top.get(k, 0) + 1
+    _, o3 = run(["journalctl", "-p", "err", "--since", "today", "--no-pager", "-q", "-o", "cat"], 20)
+    today = {}
+    for l in o3.splitlines():
+        k = re.sub(r"\d+", "N", l)[:100]
+        today[k] = today.get(k, 0) + 1
     _, fw = run(["firewall-cmd", "--state"], 5)
     _, an = run(["systemd-analyze", "time"], 15)
     m = re.search(r"=\s*([\d.]+)s\s*$", an.splitlines()[0]) if an else None
     secs = lambda part: (lambda x: float(x.group(1)) if x else None)(re.search(r"([\d.]+)s \(" + part, an))
     return {"journal_errors_1h": len(errs), "journal_errors_24h": len(o2.splitlines()),
             "journal_top_24h": [{"msg": k, "count": v} for k, v in sorted(top.items(), key=lambda x: -x[1])[:5]],
+            "journal_errors_today": len(o3.splitlines()),
+            "journal_top_today": [{"msg": k, "count": v} for k, v in sorted(today.items(), key=lambda x: -x[1])[:5]],
             "firewall": fw.strip() or None,
             "boot_time": int(time.time() - float(rd("/proc/uptime").split()[0])),
             "boot_seconds": float(re.search(r"=\s*([\d.]+)s", an.splitlines()[0]).group(1)) if an and re.search(r"=\s*([\d.]+)s", an.splitlines()[0]) else None}
